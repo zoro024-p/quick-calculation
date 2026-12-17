@@ -73,6 +73,7 @@ public class QuizActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         DynamicColors.applyToActivityIfAvailable(this);
         setContentView(R.layout.activity_quiz);
+        SystemBarInsets.apply(this, findViewById(R.id.quiz));
         SpUtil.getInstance().init(this);
 
         mOptionsGridLayout = findViewById(R.id.options);

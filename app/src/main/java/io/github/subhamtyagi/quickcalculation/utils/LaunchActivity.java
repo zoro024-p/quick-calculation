@@ -43,6 +43,7 @@ public class LaunchActivity extends AppCompatActivity {
         SpUtil.getInstance().init(this);
         DynamicColors.applyToActivityIfAvailable(this);
         setContentView(R.layout.activity_launch);
+        SystemBarInsets.apply(this, findViewById(R.id.launch_root));
 
         operationsSpinner = findViewById(R.id.spinner_operator);
         timerSpinner = findViewById(R.id.spinner_timer);
