@@ -5,7 +5,6 @@
     android:id="@+id/quiz"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:alwaysDrawnWithCache="true"
     tools:context=".QuizActivity">
 
     <com.google.android.material.textview.MaterialTextView
@@ -136,14 +135,17 @@
         android:layout_marginEnd="25dp"
         android:gravity="center"
         android:hint="Type answer"
-        android:inputType="numberSigned"
         android:imeOptions="actionDone"
+        android:importantForAutofill="no"
+        android:inputType="numberSigned"
+        android:maxLength="11"
         android:padding="15dp"
         android:textSize="36sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/question" />
+        app:layout_constraintTop_toBottomOf="@+id/question"
+        tools:ignore="HardcodedText" />
 
     <androidx.constraintlayout.widget.Barrier
         android:id="@+id/answer_area_barrier"
@@ -169,12 +171,14 @@
 
     <LinearLayout
         android:id="@+id/bottom_action_bar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:gravity="center"
         android:orientation="horizontal"
         android:layout_marginBottom="20dp"
-        app:layout_constraintBottom_toBottomOf="parent">
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_skip"
@@ -200,8 +204,9 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_marginTop="10dp"
-        android:alwaysDrawnWithCache="true"
         android:background="?attr/resultBackground"
+        android:clickable="true"
+        android:focusable="true"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -301,4 +306,3 @@
             app:layout_constraintStart_toStartOf="parent" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>
-
