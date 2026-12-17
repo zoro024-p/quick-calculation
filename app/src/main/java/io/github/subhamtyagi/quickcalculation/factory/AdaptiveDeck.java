@@ -5,11 +5,9 @@ import android.content.Context;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -22,8 +20,12 @@ public class AdaptiveDeck {
     private static final int MAX_ENUMERATED_PAIRS = 2000;
     private static final int MAX_REQUEUES_PER_PAIR = 3;
     private static final int DUPLICATE_WINDOW = 8;
+    private static final float WEAK_DRAW_CHANCE = 0.40f;
     private static final int RECENT_HISTORY_LIMIT = 12;
     private static final float WEAK_POOL_THRESHOLD = 1.0f;
+    // Answers and operands must stay within +/- 1 billion so int math cannot overflow.
+    private static final long MAX_ABS = 1_000_000_000L;
+    private static final int MAX_BUILD_ATTEMPTS = 50;
 
     private final WeaknessStore store;
     private final String operation;
@@ -32,10 +34,16 @@ public class AdaptiveDeck {
     private final boolean isEnumerated;
     private final Random random = new Random();
 
-    private final LinkedList<Pair> queue = new LinkedList<>();
+    private final Deque<Pair> queue = new ArrayDeque<>();
     private final Map<String, Integer> requeueCounts = new HashMap<>();
     private final Deque<String> recentKeys = new ArrayDeque<>();
     private Pair lastServedPair = null;
+
+    // Pairs waiting to be shown again after a wrong/skipped/slow answer. Each one is due
+    // once servedCount reaches dueAt. A counter is used instead of a queue position so the
+    // spacing also works in large-range mode, where the main queue is normally empty.
+    private final List<Delayed> pending = new ArrayList<>();
+    private int servedCount = 0;
 
     public AdaptiveDeck(Context context, String operation, int min1, int max1, int min2, int max2) {
         this.store = new WeaknessStore(context);
@@ -66,6 +74,8 @@ public class AdaptiveDeck {
         queue.clear();
         requeueCounts.clear();
         recentKeys.clear();
+        pending.clear();
+        servedCount = 0;
         lastServedPair = null;
         if (isEnumerated) {
             rebuildEnumeratedDeck();
@@ -78,7 +88,29 @@ public class AdaptiveDeck {
             return generateNonPairQuestion();
         }
 
-        Pair pair;
+        for (int attempt = 0; attempt < MAX_BUILD_ATTEMPTS; attempt++) {
+            Pair pair = pickPair();
+            Question built = buildQuestion(pair);
+            if (built != null) {
+                lastServedPair = pair;
+                servedCount++;
+                rememberKey(pair.key);
+                return built;
+            }
+            // This pair would overflow int math (huge ranges); skip it and pick another.
+        }
+
+        // Every pick overflowed: serve a harmless filler and record nothing for it.
+        lastServedPair = null;
+        servedCount++;
+        return new Question("1 + 1", 2, true);
+    }
+
+    private Pair pickPair() {
+        Pair due = pollDuePending();
+        if (due != null) {
+            return due;
+        }
         if (isEnumerated) {
             if (queue.isEmpty()) {
                 rebuildEnumeratedDeck();
@@ -87,18 +119,9 @@ public class AdaptiveDeck {
                     queue.addLast(queue.pollFirst());
                 }
             }
-            pair = queue.isEmpty() ? rollRandomPair() : queue.pollFirst();
-        } else {
-            if (!queue.isEmpty()) {
-                pair = queue.pollFirst();
-            } else {
-                pair = drawLargeRangePair();
-            }
+            return queue.isEmpty() ? rollRandomPair() : queue.pollFirst();
         }
-
-        lastServedPair = pair;
-        rememberKey(pair.key);
-        return buildQuestion(pair);
+        return drawLargeRangePair();
     }
 
     public void recordResult(Question question, boolean isCorrect, boolean isSkipped, long elapsedMs) {
@@ -117,12 +140,13 @@ public class AdaptiveDeck {
         }
 
         Pair target = lastServedPair;
-        int count = requeueCounts.containsKey(target.key) ? requeueCounts.get(target.key) : 0;
+        Integer requeued = requeueCounts.get(target.key);
+        int count = requeued == null ? 0 : requeued;
         if (count >= MAX_REQUEUES_PER_PAIR) {
             return;
         }
 
-        if (isAlreadyQueuedSoon(target.key, DUPLICATE_WINDOW)) {
+        if (isAlreadyQueuedSoon(target.key)) {
             return;
         }
 
@@ -130,8 +154,21 @@ public class AdaptiveDeck {
         int offset = (outcome == WeaknessStore.OUTCOME_WRONG_OR_SKIP)
                 ? 3 + random.nextInt(2)
                 : 6 + random.nextInt(2);
-        int insertIndex = Math.min(offset, queue.size());
-        queue.add(insertIndex, target);
+        pending.add(new Delayed(target, servedCount + offset));
+    }
+
+    private Pair pollDuePending() {
+        Delayed best = null;
+        for (Delayed d : pending) {
+            if (d.dueAt <= servedCount && (best == null || d.dueAt < best.dueAt)) {
+                best = d;
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        pending.remove(best);
+        return best.pair;
     }
 
     private void rebuildEnumeratedDeck() {
@@ -148,12 +185,15 @@ public class AdaptiveDeck {
                 if (commutative && !seen.add(key)) {
                     continue;
                 }
+                if (isPending(key)) {
+                    continue; // already scheduled to come back; avoid a duplicate in the deck
+                }
                 allPairs.add(new Pair(a, b, key));
             }
         }
 
         if (allPairs.isEmpty()) {
-            allPairs.add(new Pair(1, 1, WeaknessStore.canonicalFactKey(operation, 1, 1)));
+            allPairs.add(rollRandomPair()); // stays inside the chosen ranges
         }
 
         List<ScoredPair> weakPool = new ArrayList<>();
@@ -169,12 +209,7 @@ public class AdaptiveDeck {
             }
         }
 
-        Collections.sort(weakPool, new Comparator<ScoredPair>() {
-            @Override
-            public int compare(ScoredPair o1, ScoredPair o2) {
-                return Float.compare(o2.sortScore, o1.sortScore);
-            }
-        });
+        Collections.sort(weakPool, (x, y) -> Float.compare(y.sortScore, x.sortScore));
         Collections.shuffle(normalPool, random);
 
         queue.clear();
@@ -191,12 +226,13 @@ public class AdaptiveDeck {
     }
 
     private Pair drawLargeRangePair() {
-        List<int[]> weakCandidates = store.getWeakPairsInRange(operation, lo1, hi1, lo2, hi2, WEAK_POOL_THRESHOLD);
-        if (!weakCandidates.isEmpty() && random.nextFloat() < 0.40f) {
+        // Only scan the saved scores when this draw is meant to be a weak-pair draw.
+        if (random.nextFloat() < WEAK_DRAW_CHANCE) {
+            List<int[]> weakCandidates = store.getWeakPairsInRange(operation, lo1, hi1, lo2, hi2, WEAK_POOL_THRESHOLD);
             Collections.shuffle(weakCandidates, random);
             for (int[] pair : weakCandidates) {
                 String key = WeaknessStore.canonicalFactKey(operation, pair[0], pair[1]);
-                if (!recentKeys.contains(key)) {
+                if (!recentKeys.contains(key) && !isPending(key)) {
                     return new Pair(pair[0], pair[1], key);
                 }
             }
@@ -227,6 +263,11 @@ public class AdaptiveDeck {
         return new Pair(a, b, WeaknessStore.canonicalFactKey(operation, a, b));
     }
 
+    private static boolean fits(long value) {
+        return Math.abs(value) <= MAX_ABS;
+    }
+
+    /** Returns null when the question would overflow int math. */
     private Question buildQuestion(Pair pair) {
         int a = pair.a;
         int b = pair.b;
@@ -236,19 +277,33 @@ public class AdaptiveDeck {
         int right = flip ? a : b;
 
         switch (operation) {
-            case Utils.SUM:
-                return new Question(left + " + " + right, left + right, lo1 >= 0 && lo2 >= 0, pair.key);
-            case Utils.SUBSTRACT:
-                return new Question(a + " - " + b, a - b, false, pair.key);
-            case Utils.MULTIPLICATION:
-                return new Question(left + " x " + right, left * right, lo1 >= 0 && lo2 >= 0, pair.key);
+            case Utils.SUM: {
+                long answer = (long) left + right;
+                return fits(answer)
+                        ? new Question(left + " + " + right, (int) answer, lo1 >= 0 && lo2 >= 0, pair.key)
+                        : null;
+            }
+            case Utils.SUBSTRACT: {
+                long answer = (long) a - b;
+                return fits(answer)
+                        ? new Question(a + " - " + b, (int) answer, false, pair.key)
+                        : null;
+            }
+            case Utils.MULTIPLICATION: {
+                long answer = (long) left * right;
+                return fits(answer)
+                        ? new Question(left + " x " + right, (int) answer, lo1 >= 0 && lo2 >= 0, pair.key)
+                        : null;
+            }
             case Utils.DIVISION: {
                 int divisor = (b == 0) ? 1 : b;
-                int dividend = a * divisor;
-                return new Question(dividend + "÷" + divisor, a, lo1 >= 0 && lo2 >= 0, pair.key);
+                long dividend = (long) a * divisor;
+                return (fits(dividend) && fits(a))
+                        ? new Question(dividend + "÷" + divisor, a, lo1 >= 0 && lo2 >= 0, pair.key)
+                        : null;
             }
             default:
-                return generateNonPairQuestion();
+                return null;
         }
     }
 
@@ -265,12 +320,27 @@ public class AdaptiveDeck {
         }
     }
 
-    private boolean isAlreadyQueuedSoon(String key, int window) {
+    private boolean isPending(String key) {
+        for (Delayed d : pending) {
+            if (d.pair.key.equals(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isAlreadyQueuedSoon(String key) {
+        if (isPending(key)) {
+            return true;
+        }
         int idx = 0;
         for (Pair p : queue) {
-            if (idx >= window) break;
-            if (p.key.equals(key)) return true;
-            idx++;
+            if (idx++ >= DUPLICATE_WINDOW) {
+                break;
+            }
+            if (p.key.equals(key)) {
+                return true;
+            }
         }
         return false;
     }
@@ -283,7 +353,9 @@ public class AdaptiveDeck {
     }
 
     private int randomInRange(int min, int max) {
-        return random.nextInt(max - min + 1) + min;
+        long span = (long) max - min + 1; // long: int math overflows for very wide ranges
+        long offset = (long) (random.nextDouble() * span);
+        return (int) (min + Math.min(offset, span - 1));
     }
 
     private static class Pair {
@@ -295,6 +367,16 @@ public class AdaptiveDeck {
             this.a = a;
             this.b = b;
             this.key = key;
+        }
+    }
+
+    private static class Delayed {
+        final Pair pair;
+        final int dueAt;
+
+        Delayed(Pair pair, int dueAt) {
+            this.pair = pair;
+            this.dueAt = dueAt;
         }
     }
 

@@ -88,11 +88,9 @@ public class WeaknessStore {
     }
 
     public float getBaselineMs(String op, int min1, int max1, int min2, int max2) {
-        String key = baselineKey(op, min1, max1, min2, max2);
-        if (prefs.contains(key)) {
-            return prefs.getFloat(key, defaultBaselineMs(op, min1, max1, min2, max2));
-        }
-        return defaultBaselineMs(op, min1, max1, min2, max2);
+        return prefs.getFloat(
+                baselineKey(op, min1, max1, min2, max2),
+                defaultBaselineMs(op, min1, max1, min2, max2));
     }
 
     public float getScore(String factKey) {
@@ -109,7 +107,8 @@ public class WeaknessStore {
             boolean isSkipped,
             long elapsedMs
     ) {
-        float baseline = getBaselineMs(op, min1, max1, min2, max2);
+        String baseKey = baselineKey(op, min1, max1, min2, max2);
+        float baseline = prefs.getFloat(baseKey, defaultBaselineMs(op, min1, max1, min2, max2));
         long slowThreshold = Math.max(MIN_SLOW_THRESHOLD_MS, Math.round(SLOW_MULTIPLIER * baseline));
 
         int outcome;
@@ -126,7 +125,7 @@ public class WeaknessStore {
         if (isCorrect && !isSkipped && elapsedMs > 0) {
             float clamped = Math.max(0.5f * baseline, Math.min(2.0f * baseline, (float) elapsedMs));
             float updatedBaseline = 0.90f * baseline + 0.10f * clamped;
-            editor.putFloat(baselineKey(op, min1, max1, min2, max2), updatedBaseline);
+            editor.putFloat(baseKey, updatedBaseline);
         }
 
         if (factKey != null) {
@@ -164,11 +163,12 @@ public class WeaknessStore {
             Object val = entry.getValue();
             if (!(val instanceof Float) || (Float) val < minScore) continue;
 
-            String[] parts = k.substring(prefix.length()).split(":");
-            if (parts.length != 2) continue;
+            String rest = k.substring(prefix.length());
+            int sep = rest.indexOf(':', 1); // start at 1: the first number may be negative
+            if (sep < 0 || rest.indexOf(':', sep + 1) >= 0) continue;
             try {
-                int a = Integer.parseInt(parts[0]);
-                int b = Integer.parseInt(parts[1]);
+                int a = Integer.parseInt(rest.substring(0, sep));
+                int b = Integer.parseInt(rest.substring(sep + 1));
                 boolean inRange = (a >= lo1 && a <= hi1 && b >= lo2 && b <= hi2)
                         || (commutative && b >= lo1 && b <= hi1 && a >= lo2 && a <= hi2);
                 if (inRange) {
