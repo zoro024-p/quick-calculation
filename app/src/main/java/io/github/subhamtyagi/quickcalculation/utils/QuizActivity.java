@@ -1,4 +1,4 @@
-package io.github.subhamtyagi.quickcalculation;
+package io.github.subhamtyagi.quickcalculation.utils2;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -33,6 +33,8 @@ import io.github.subhamtyagi.quickcalculation.factory.AdaptiveDeck;
 import io.github.subhamtyagi.quickcalculation.factory.Question;
 import io.github.subhamtyagi.quickcalculation.utils.SpUtil;
 import io.github.subhamtyagi.quickcalculation.utils.Utils;
+import io.github.subhamtyagi.quickcalculation.SystemBarInsets;
+import io.github.subhamtyagi.quickcalculation2;
 
 public class QuizActivity extends AppCompatActivity {
 
