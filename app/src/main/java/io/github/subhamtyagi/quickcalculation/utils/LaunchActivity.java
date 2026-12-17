@@ -1,42 +1,42 @@
-package io.github.subhamtyagi.quickcalculation.utils;
+package io.github.subhamtyagi.quickcalculation;
 
-import android.app.AlarmManager;
-import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.Spinner;
-import android.widget.Switch;
 import android.widget.Toast;
 
-import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.color.DynamicColors;
-import java.util.Calendar;
 
 import io.github.subhamtyagi.quickcalculation.utils.CrashUtils;
 import io.github.subhamtyagi.quickcalculation.utils.SpUtil;
 import io.github.subhamtyagi.quickcalculation.utils.Utils;
-import io.github.subhamtyagi.quickcalculation.SystemBarInsets;
-import io.github.subhamtyagi.quickcalculation;
 
 public class LaunchActivity extends AppCompatActivity {
 
-    AlarmManager manager;
-    PendingIntent pendingIntent;
-    private Spinner operationsSpinner, timerSpinner;
-    private String operationName = "mix", timer = "30";
+    static final String EXTRA_KEYBOARD_MODE = "KEYBOARD_MODE";
+    private static final String PREF_KEYBOARD_MODE = "PREF_KEYBOARD_MODE";
+
+    // Index = position in R.array.operations / R.array.timer.
+    private static final String[] OPERATIONS_BY_POSITION = {
+            Utils.SUM, Utils.SUBSTRACT, Utils.MULTIPLICATION, Utils.DIVISION,
+            Utils.SUM_SERIES, Utils.SIMPLIFICATION, Utils.SIMPLIFICATION_ADVANCE, Utils.MIX
+    };
+    private static final String[] TIMERS_BY_POSITION = {"30", "45", "60", "90", "120", "300", "600", "-1"};
+
+    private String operationName = Utils.MIX;
+    private String timer = "30";
     private EditText lower1, lower2, upper1, upper2;
-    private Switch keyboardModeSwitch;
+    private CompoundButton keyboardModeSwitch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,109 +47,86 @@ public class LaunchActivity extends AppCompatActivity {
         setContentView(R.layout.activity_launch);
         SystemBarInsets.apply(this, findViewById(R.id.launch_root));
 
-        operationsSpinner = findViewById(R.id.spinner_operator);
-        timerSpinner = findViewById(R.id.spinner_timer);
         lower1 = findViewById(R.id.et_range1_lower);
         lower2 = findViewById(R.id.et_range2_lower);
         upper1 = findViewById(R.id.et_range1_upper);
         upper2 = findViewById(R.id.et_range2_upper);
         keyboardModeSwitch = findViewById(R.id.switch_keyboard_mode);
 
-        lower1.setText(SpUtil.getInstance().getString(Utils.LOWER_1, "11"));
-        lower2.setText(SpUtil.getInstance().getString(Utils.LOWER_2, "11"));
-        upper1.setText(SpUtil.getInstance().getString(Utils.UPPER_1, "99"));
-        upper2.setText(SpUtil.getInstance().getString(Utils.UPPER_2, "99"));
-        
-        boolean savedKeyboardPref = SpUtil.getInstance().getBoolean("PREF_KEYBOARD_MODE", false);
-        keyboardModeSwitch.setChecked(savedKeyboardPref);
+        SpUtil prefs = SpUtil.getInstance();
+        lower1.setText(prefs.getString(Utils.LOWER_1, "11"));
+        lower2.setText(prefs.getString(Utils.LOWER_2, "11"));
+        upper1.setText(prefs.getString(Utils.UPPER_1, "99"));
+        upper2.setText(prefs.getString(Utils.UPPER_2, "99"));
+        keyboardModeSwitch.setChecked(prefs.getBoolean(PREF_KEYBOARD_MODE, false));
 
-        setAdapters();
-
-        operationsSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        // The spinner entries come from android:entries in activity_launch.xml.
+        Spinner operationsSpinner = findViewById(R.id.spinner_operator);
+        operationsSpinner.setOnItemSelectedListener(new PositionListener() {
             @Override
-            public void onItemSelected(AdapterView<?> adapterView, View view, int position, long l) {
-                switch (position) {
-                    case 0: operationName = Utils.SUM; break;
-                    case 1: operationName = Utils.SUBSTRACT; break;
-                    case 2: operationName = Utils.MULTIPLICATION; break;
-                    case 3: operationName = Utils.DIVISION; break;
-                    case 4: operationName = Utils.SUM_SERIES; break;
-                    case 5: operationName = Utils.SIMPLIFICATION; break;
-                    case 6: operationName = Utils.SIMPLIFICATION_ADVANCE; break;
-                    default: operationName = Utils.MIX;
-                }
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                operationName = position < OPERATIONS_BY_POSITION.length
+                        ? OPERATIONS_BY_POSITION[position] : Utils.MIX;
             }
-            @Override
-            public void onNothingSelected(AdapterView<?> adapterView) {}
         });
 
-        timerSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        Spinner timerSpinner = findViewById(R.id.spinner_timer);
+        timerSpinner.setOnItemSelectedListener(new PositionListener() {
             @Override
-            public void onItemSelected(AdapterView<?> adapterView, View view, int position, long l) {
-                switch (position) {
-                    case 0: timer = "30"; break;
-                    case 1: timer = "45"; break;
-                    case 2: timer = "60"; break;
-                    case 3: timer = "90"; break;
-                    case 4: timer = "120"; break;
-                    case 5: timer = "300"; break;
-                    case 6: timer = "600"; break;
-                    case 7: timer = "-1"; break; 
-                }
-            }
-            @Override
-            public void onNothingSelected(AdapterView<?> adapterView) {}
-        });
-
-        findViewById(R.id.btn_start).setOnClickListener(view -> {
-            Intent i = new Intent(this, QuizActivity.class);
-            i.putExtra(Utils.OPERATIONS, operationName);
-            i.putExtra(Utils.TIME, timer);
-            
-            i.putExtra("KEYBOARD_MODE", keyboardModeSwitch.isChecked());
-            SpUtil.getInstance().putBoolean("PREF_KEYBOARD_MODE", keyboardModeSwitch.isChecked());
-
-            String l1 = getValueOf(lower1), l2 = getValueOf(lower2), u2 = getValueOf(upper2), u1 = getValueOf(upper1);
-
-            if (l1 == null) lower1.requestFocus();
-            else if (u1 == null) upper1.requestFocus();
-            else if (l2 == null) lower2.requestFocus();
-            else if (u2 == null) upper2.requestFocus();
-            else {
-                try {
-                    int iL1 = Integer.parseInt(l1), iL2 = Integer.parseInt(l2), iU1 = Integer.parseInt(u1), iU2 = Integer.parseInt(u2);
-                    if (iU2 >= iL2 && iU1 >= iL1) {
-                        i.putExtra(Utils.LOWER_1, iL1); i.putExtra(Utils.LOWER_2, iL2);
-                        i.putExtra(Utils.UPPER_2, iU2); i.putExtra(Utils.UPPER_1, iU1);
-                        SpUtil.getInstance().putString(Utils.LOWER_1, String.valueOf(iL1));
-                        SpUtil.getInstance().putString(Utils.LOWER_2, String.valueOf(iL2));
-                        SpUtil.getInstance().putString(Utils.UPPER_1, String.valueOf(iU1));
-                        SpUtil.getInstance().putString(Utils.UPPER_2, String.valueOf(iU2));
-                        startActivity(i);
-                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
-                    } else {
-                        if (iU2 < iL2) upper2.requestFocus(); else upper1.requestFocus();
-                        Toast.makeText(this, getResources().getString(R.string.upper_value_must_be_greater), Toast.LENGTH_SHORT).show();
-                    }
-                } catch (NumberFormatException e) {
-                    Toast.makeText(this, "Number is too large!", Toast.LENGTH_SHORT).show();
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position < TIMERS_BY_POSITION.length) {
+                    timer = TIMERS_BY_POSITION[position];
                 }
             }
         });
+
+        findViewById(R.id.btn_start).setOnClickListener(view -> startQuiz());
     }
 
-    public void setAdapters() {
-        ArrayAdapter<CharSequence> opAdapter = ArrayAdapter.createFromResource(this, R.array.operations, android.R.layout.simple_spinner_item);
-        opAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        ArrayAdapter<CharSequence> timerAdapter = ArrayAdapter.createFromResource(this, R.array.timer, android.R.layout.simple_spinner_item);
-        timerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        operationsSpinner.setAdapter(opAdapter);
-        timerSpinner.setAdapter(timerAdapter);
-    }
+    private void startQuiz() {
+        // Focus the first empty field, in on-screen order.
+        for (EditText field : new EditText[]{lower1, upper1, lower2, upper2}) {
+            if (field.getText().length() == 0) {
+                field.requestFocus();
+                return;
+            }
+        }
 
-    String getValueOf(EditText editText) {
-        String string = editText.getText().toString();
-        return string.isEmpty() ? null : string;
+        int l1, u1, l2, u2;
+        try {
+            l1 = Integer.parseInt(lower1.getText().toString());
+            u1 = Integer.parseInt(upper1.getText().toString());
+            l2 = Integer.parseInt(lower2.getText().toString());
+            u2 = Integer.parseInt(upper2.getText().toString());
+        } catch (NumberFormatException e) {
+            Toast.makeText(this, "Number is too large!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (u1 < l1 || u2 < l2) {
+            (u2 < l2 ? upper2 : upper1).requestFocus();
+            Toast.makeText(this, R.string.upper_value_must_be_greater, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        boolean keyboardMode = keyboardModeSwitch.isChecked();
+        SpUtil prefs = SpUtil.getInstance();
+        prefs.putString(Utils.LOWER_1, String.valueOf(l1));
+        prefs.putString(Utils.LOWER_2, String.valueOf(l2));
+        prefs.putString(Utils.UPPER_1, String.valueOf(u1));
+        prefs.putString(Utils.UPPER_2, String.valueOf(u2));
+        prefs.putBoolean(PREF_KEYBOARD_MODE, keyboardMode);
+
+        Intent intent = new Intent(this, QuizActivity.class)
+                .putExtra(Utils.OPERATIONS, operationName)
+                .putExtra(Utils.TIME, timer)
+                .putExtra(EXTRA_KEYBOARD_MODE, keyboardMode)
+                .putExtra(Utils.LOWER_1, l1)
+                .putExtra(Utils.LOWER_2, l2)
+                .putExtra(Utils.UPPER_1, u1)
+                .putExtra(Utils.UPPER_2, u2);
+        startActivity(intent);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
     @Override
@@ -161,15 +138,22 @@ public class LaunchActivity extends AppCompatActivity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == R.id.action_settings) {
-            SpUtil.getInstance().putBoolean(getString(R.string.is_theme_changed), false);
             startActivity(new Intent(this, SettingsActivity.class));
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
 
+    private abstract static class PositionListener implements AdapterView.OnItemSelectedListener {
+        @Override
+        public void onNothingSelected(AdapterView<?> parent) {
+        }
+    }
+
+    // Kept because AndroidManifest.xml registers it and other classes may reference it.
     public static class AlarmReceiver extends BroadcastReceiver {
         @Override
-        public void onReceive(Context context, Intent intent) {}
+        public void onReceive(Context context, Intent intent) {
+        }
     }
 }
