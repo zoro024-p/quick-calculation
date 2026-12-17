@@ -26,6 +26,7 @@ public class SettingsActivity extends AppCompatActivity {
         /*  setTheme(Utils.getTheme(this));*/
         DynamicColors.applyToActivityIfAvailable(this);
         setContentView(R.layout.settings_activity);
+        SystemBarInsets.apply(this, findViewById(R.id.settings));
         if (savedInstanceState == null) {
             getSupportFragmentManager()
                     .beginTransaction()
