@@ -1,4 +1,4 @@
-package io.github.subhamtyagi.quickcalculation;
+package io.github.subhamtyagi.quickcalculation.utils;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -26,6 +26,8 @@ import java.util.Calendar;
 import io.github.subhamtyagi.quickcalculation.utils.CrashUtils;
 import io.github.subhamtyagi.quickcalculation.utils.SpUtil;
 import io.github.subhamtyagi.quickcalculation.utils.Utils;
+import io.github.subhamtyagi.quickcalculation.SystemBarInsets;
+import io.github.subhamtyagi.quickcalculation;
 
 public class LaunchActivity extends AppCompatActivity {
 
