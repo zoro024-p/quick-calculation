@@ -28,7 +28,7 @@
             android:title="@string/notification_time"
             app:dependency="@string/pf_notification_switch" />
     </androidx.preference.PreferenceCategory>
-    
+
     <androidx.preference.PreferenceCategory
         android:minHeight="48dp"
         android:title="Vibration">
@@ -38,10 +38,21 @@
             android:key="@string/pf_vibration_switch"
             android:summaryOff="off"
             android:summaryOn="on"
-            android:title="Vibration" />   
-            	
-            </androidx.preference.PreferenceCategory>
-    
+            android:title="Vibration" />
+
+    </androidx.preference.PreferenceCategory>
+
+    <androidx.preference.PreferenceCategory
+        android:minHeight="48dp"
+        android:title="Practice Data">
+
+        <Preference
+            android:key="pf_reset_weakness"
+            android:summary="Clear saved weak questions and evolving speed baselines"
+            android:title="Reset weakness &amp; speed data" />
+
+    </androidx.preference.PreferenceCategory>
+
     <PreferenceCategory
         android:minHeight="48dp"
         android:title="About">
@@ -54,5 +65,5 @@
                 android:data="https://github.com/SubhamTyagi/quick-calculation" />
         </Preference>
     </PreferenceCategory>
-    
+
 </androidx.preference.PreferenceScreen>
