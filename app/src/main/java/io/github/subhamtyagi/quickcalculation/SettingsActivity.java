@@ -13,6 +13,8 @@ import androidx.preference.SwitchPreferenceCompat;
 
 import com.google.android.material.color.DynamicColors;
 
+import java.util.Locale;
+
 import io.github.subhamtyagi.quickcalculation.dialog.TimeDialog;
 import io.github.subhamtyagi.quickcalculation.factory.WeaknessStore;
 import io.github.subhamtyagi.quickcalculation.utils.SpUtil;
@@ -23,57 +25,59 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         SpUtil.getInstance().init(this);
-        /*  setTheme(Utils.getTheme(this));*/
         DynamicColors.applyToActivityIfAvailable(this);
         setContentView(R.layout.settings_activity);
         SystemBarInsets.apply(this, findViewById(R.id.settings));
+
         if (savedInstanceState == null) {
             getSupportFragmentManager()
                     .beginTransaction()
                     .replace(R.id.settings, new SettingsFragment())
                     .commit();
         }
+
         ActionBar actionBar = getSupportActionBar();
         if (actionBar != null) {
             actionBar.setDisplayHomeAsUpEnabled(true);
         }
-
-
     }
 
+    @Override
+    public boolean onSupportNavigateUp() {
+        finish();
+        return true;
+    }
 
     public static class SettingsFragment extends PreferenceFragmentCompat {
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.settings, rootKey);
-            /*ListPreference theme = findPreference(getString(R.string.pf_theme));*/
+
             SwitchPreferenceCompat notification = findPreference(getString(R.string.pf_notification_switch));
             Preference time = findPreference(getString(R.string.pf_notification_time));
             Preference resetWeakness = findPreference("pf_reset_weakness");
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                assert notification != null;
-                notification.setOnPreferenceChangeListener((preference, newValue) -> {
-                    boolean b = (boolean) newValue;
-                    assert time != null;
-                    time.setVisible(b);
-                    if (b) {
-                        String msg = SpUtil.getInstance().getInt(getContext().getString(R.string.key_notification_hours)) + ":"
-                                + SpUtil.getInstance().getInt(getContext().getString(R.string.key_notification_minutes));
-                        time.setSummary(msg);
-                    }
-                    return true;
-                });
-
-                assert time != null;
-                time.setOnPreferenceClickListener(preference -> {
-                    new TimeDialog(getContext()).show();
-                    return true;
-                });
-            } else {
-                notification.setVisible(false);
-                time.setVisible(false);
+            if (notification != null && time != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    notification.setOnPreferenceChangeListener((preference, newValue) -> {
+                        boolean enabled = (boolean) newValue;
+                        time.setVisible(enabled);
+                        if (enabled) {
+                            time.setSummary(String.format(Locale.getDefault(), "%02d:%02d",
+                                    SpUtil.getInstance().getInt(getString(R.string.key_notification_hours)),
+                                    SpUtil.getInstance().getInt(getString(R.string.key_notification_minutes))));
+                        }
+                        return true;
+                    });
+                    time.setOnPreferenceClickListener(preference -> {
+                        new TimeDialog(requireContext()).show();
+                        return true;
+                    });
+                } else {
+                    notification.setVisible(false);
+                    time.setVisible(false);
+                }
             }
 
             if (resetWeakness != null) {
@@ -90,14 +94,6 @@ public class SettingsActivity extends AppCompatActivity {
                     return true;
                 });
             }
-
-           /* assert theme != null;
-            theme.setOnPreferenceChangeListener((preference, newValue) -> {
-                theme.setSummary((String) newValue);
-                SpUtil.getInstance().putBoolean(getContext().getString(R.string.is_theme_changed),true);
-                return true;
-            });*/
         }
     }
-
 }
