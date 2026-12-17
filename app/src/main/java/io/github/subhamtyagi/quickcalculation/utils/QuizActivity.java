@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CountDownTimer;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.KeyEvent;
@@ -26,11 +27,12 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.DynamicColors;
 
-import io.github.subhamtyagi.quickcalculation.factory.GenerateQuestion;
-import io.github.subhamtyagi.quickcalculation.factory.Question;
-import io.github.subhamtyagi.quickcalculation.utils.Utils;
-import io.github.subhamtyagi.quickcalculation.utils.SpUtil;
 import java.util.ArrayList;
+
+import io.github.subhamtyagi.quickcalculation.factory.AdaptiveDeck;
+import io.github.subhamtyagi.quickcalculation.factory.Question;
+import io.github.subhamtyagi.quickcalculation.utils.SpUtil;
+import io.github.subhamtyagi.quickcalculation.utils.Utils;
 
 public class QuizActivity extends AppCompatActivity {
 
@@ -41,7 +43,7 @@ public class QuizActivity extends AppCompatActivity {
     private Button mPlayAgainButton, mSubmitEndButton, mSkipButton;
     private TextView mScoreTextView, mTimerTextView, mQuestionTextView, mResultTextView;
     private TextView mTotalAttemptTextView, mTotalCorrectTextView;
-    
+
     private RecyclerView mRecyclerView;
     private QuestionReviewAdapter mAdapter;
 
@@ -54,10 +56,14 @@ public class QuizActivity extends AppCompatActivity {
 
     private String operation = null;
     private String timer = null;
-    private boolean isKeyboardMode = false; 
-    private boolean isQuizEnded = false; 
+    private boolean isKeyboardMode = false;
+    private boolean isQuizEnded = false;
 
     private Question question;
+    private AdaptiveDeck adaptiveDeck;
+    private long questionStartMs = 0L;
+    private long pausedAtMs = 0L;
+    private long accumulatedPauseMs = 0L;
     boolean isVibrationEnable;
 
     private ArrayList<QuestionResult> questionResultsList = new ArrayList<>();
@@ -76,7 +82,7 @@ public class QuizActivity extends AppCompatActivity {
         mOption3Button = findViewById(R.id.button2);
         mOption4Button = findViewById(R.id.button3);
         mSubmitEndButton = findViewById(R.id.btn_submit);
-        mSkipButton = findViewById(R.id.btn_skip); 
+        mSkipButton = findViewById(R.id.btn_skip);
         mPlayAgainButton = findViewById(R.id.btn_play_again);
         mReportCardView = findViewById(R.id.results);
         mResultTextView = findViewById(R.id.resultText);
@@ -96,16 +102,25 @@ public class QuizActivity extends AppCompatActivity {
 
         operation = getIntent().getStringExtra(Utils.OPERATIONS);
         if (operation == null) {
-            operation = Utils.MIX; 
+            operation = Utils.MIX;
         }
-        
+
         timer = getIntent().getStringExtra(Utils.TIME);
-        isKeyboardMode = getIntent().getBooleanExtra("KEYBOARD_MODE", false); 
-        
+        isKeyboardMode = getIntent().getBooleanExtra("KEYBOARD_MODE", false);
+
         mLowerRange1 = getIntent().getIntExtra(Utils.LOWER_1, 11);
         mLowerRange2 = getIntent().getIntExtra(Utils.LOWER_2, 11);
         mUpperRange2 = getIntent().getIntExtra(Utils.UPPER_2, 99);
         mUpperRange1 = getIntent().getIntExtra(Utils.UPPER_1, 99);
+
+        adaptiveDeck = new AdaptiveDeck(
+                this,
+                operation,
+                mLowerRange1,
+                mUpperRange1,
+                mLowerRange2,
+                mUpperRange2
+        );
 
         if (isKeyboardMode) {
             mOptionsGridLayout.setVisibility(View.GONE);
@@ -121,11 +136,11 @@ public class QuizActivity extends AppCompatActivity {
         mOption2Button.setOnClickListener(this::checkForAnswer);
         mOption3Button.setOnClickListener(this::checkForAnswer);
         mOption4Button.setOnClickListener(this::checkForAnswer);
-        
+
         mSkipButton.setOnClickListener(view -> skipQuestion());
 
         mAnswerInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_NEXT || 
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_NEXT ||
                (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN)) {
 
                 if (isQuizEnded) return true;
@@ -138,7 +153,7 @@ public class QuizActivity extends AppCompatActivity {
                     } catch (NumberFormatException e) {
                         Toast.makeText(this, "Invalid number!", Toast.LENGTH_SHORT).show();
                     }
-                    mAnswerInput.setText(""); 
+                    mAnswerInput.setText("");
                 }
                 return true;
             }
@@ -156,18 +171,43 @@ public class QuizActivity extends AppCompatActivity {
         play(mPlayAgainButton);
     }
 
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (!isQuizEnded && questionStartMs > 0L && pausedAtMs == 0L) {
+            pausedAtMs = SystemClock.elapsedRealtime();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pausedAtMs > 0L) {
+            accumulatedPauseMs += SystemClock.elapsedRealtime() - pausedAtMs;
+            pausedAtMs = 0L;
+        }
+    }
+
+    private long getElapsedQuestionMs() {
+        long now = SystemClock.elapsedRealtime();
+        long activePause = (pausedAtMs > 0L) ? (now - pausedAtMs) : 0L;
+        return Math.max(0L, now - questionStartMs - accumulatedPauseMs - activePause);
+    }
+
     public void play(View v) {
         mReportCardView.animate().cancel();
-        
+
         mReportCardView.setVisibility(View.INVISIBLE);
         mResultTextView.setText("");
         mScoreTextView.setText("0 / 0");
         mCorrectCount = 0;
         mTotalQuestionCount = 0;
-        isQuizEnded = false; 
+        isQuizEnded = false;
         questionResultsList.clear();
-        mAdapter.submitList(new ArrayList<>()); 
-        
+        mAdapter.submitList(new ArrayList<>());
+
+        adaptiveDeck.resetSession();
+
         if (isKeyboardMode) {
             mAnswerInput.setText("");
             showSoftKeyboard(mAnswerInput);
@@ -179,19 +219,13 @@ public class QuizActivity extends AppCompatActivity {
     }
 
     private void showNewQuestion() {
-        switch (operation) {
-            case Utils.SUM: question = GenerateQuestion.addition(mLowerRange1, mUpperRange1, mLowerRange2, mUpperRange2); break;
-            case Utils.SUBSTRACT: question = GenerateQuestion.subtract(mLowerRange1, mUpperRange1, mLowerRange2, mUpperRange2); break;
-            case Utils.MULTIPLICATION: question = GenerateQuestion.multiplication(mLowerRange1, mUpperRange1, mLowerRange2, mUpperRange2); break;
-            case Utils.DIVISION: question = GenerateQuestion.division(mLowerRange1, mUpperRange1, mLowerRange2, mUpperRange2); break;
-            case Utils.SUM_SERIES: question = GenerateQuestion.sumSeries(mLowerRange1, mUpperRange1); break;
-            case Utils.SIMPLIFICATION: question = GenerateQuestion.simplification(mLowerRange1, mUpperRange1); break;
-            case Utils.SIMPLIFICATION_ADVANCE: question = GenerateQuestion.simplificationAdvance(mLowerRange1, mUpperRange1, mLowerRange2, mUpperRange2); break;
-            default: question = GenerateQuestion.mix(mLowerRange1, mUpperRange1, mLowerRange2, mUpperRange2);
-        }
-        
+        question = adaptiveDeck.nextQuestion();
+        questionStartMs = SystemClock.elapsedRealtime();
+        pausedAtMs = 0L;
+        accumulatedPauseMs = 0L;
+
         mQuestionTextView.setText(question.getQuestion());
-        
+
         if (!isKeyboardMode) {
             mOption1Button.setText(question.getOption1());
             mOption2Button.setText(question.getOption2());
@@ -205,7 +239,7 @@ public class QuizActivity extends AppCompatActivity {
             countDownTimer.cancel();
         }
 
-        int t = 60; 
+        int t = 60;
         try {
             if (timer != null) {
                 t = Integer.parseInt(timer);
@@ -231,7 +265,7 @@ public class QuizActivity extends AppCompatActivity {
 
     @SuppressLint("SetTextI18n")
     private void endQuiz() {
-        if (isFinishing() || isDestroyed()) return; 
+        if (isFinishing() || isDestroyed()) return;
 
         if (isQuizEnded) return;
         isQuizEnded = true;
@@ -239,14 +273,14 @@ public class QuizActivity extends AppCompatActivity {
         if (countDownTimer != null) {
             countDownTimer.cancel();
         }
-        
+
         hideSoftKeyboard();
 
         mResultTextView.setText(getString(R.string.done));
         mTotalAttemptTextView.setText(Integer.toString(mTotalQuestionCount));
         mTotalCorrectTextView.setText(Integer.toString(mCorrectCount));
         mPlayAgainButton.setVisibility(View.VISIBLE);
-        
+
         mAdapter.submitList(new ArrayList<>(questionResultsList));
 
         mReportCardView.setAlpha(0f);
@@ -262,14 +296,17 @@ public class QuizActivity extends AppCompatActivity {
 
     @SuppressLint("SetTextI18n")
     private void processAnswer(int clickedAnswer) {
-        if (clickedAnswer == question.getCorrectAnswer()) {
+        long elapsedMs = getElapsedQuestionMs();
+        boolean isCorrect = (clickedAnswer == question.getCorrectAnswer());
+
+        if (isCorrect) {
             mResultTextView.setText(R.string.correct);
             mResultTextView.setTextColor(ContextCompat.getColor(this, R.color.materialGreen));
             mCorrectCount++;
         } else {
             mResultTextView.setText(R.string.wrong);
             mResultTextView.setTextColor(ContextCompat.getColor(this, R.color.materialRed));
-            
+
             if (isVibrationEnable && vibrator != null && vibrator.hasVibrator()) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     vibrator.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE));
@@ -279,13 +316,15 @@ public class QuizActivity extends AppCompatActivity {
             }
         }
 
+        adaptiveDeck.recordResult(question, isCorrect, false, elapsedMs);
+
         QuestionResult result = new QuestionResult(mQuestionTextView.getText().toString(), String.valueOf(clickedAnswer), String.valueOf(question.getCorrectAnswer()));
         questionResultsList.add(result);
-        
+
         showNewQuestion();
         mTotalQuestionCount++;
         mScoreTextView.setText(mCorrectCount + "/" + mTotalQuestionCount);
-        
+
         if (isKeyboardMode) {
             mAnswerInput.requestFocus();
         }
@@ -294,7 +333,10 @@ public class QuizActivity extends AppCompatActivity {
     @SuppressLint("SetTextI18n")
     private void skipQuestion() {
         if (isQuizEnded) return;
-        
+
+        long elapsedMs = getElapsedQuestionMs();
+        adaptiveDeck.recordResult(question, false, true, elapsedMs);
+
         QuestionResult result = new QuestionResult(mQuestionTextView.getText().toString(), getString(R.string.skip), String.valueOf(question.getCorrectAnswer()));
         questionResultsList.add(result);
 
@@ -306,7 +348,7 @@ public class QuizActivity extends AppCompatActivity {
         showNewQuestion();
 
         if (isKeyboardMode) {
-            mAnswerInput.setText(""); 
+            mAnswerInput.setText("");
             mAnswerInput.requestFocus();
         }
     }
